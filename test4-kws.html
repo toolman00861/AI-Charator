@@ -1,0 +1,1232 @@
+<!-- 1) 引入 lottie-web -->
+
+<!DOCTYPE html>
+
+<html lang="en">
+
+
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Document</title>
+
+</head>
+
+
+
+<body>
+
+    <script src="https://unpkg.com/lottie-web/build/player/lottie.min.js"></script>
+
+    <script src="./sherpa-onnx-kws.js"></script>
+
+
+
+    <style>
+        #host {
+
+            width: 1280px;
+
+            height: 1280px;
+
+            position: fixed;
+
+            top: 50%;
+
+            left: 50%;
+
+            transform: translate(-50%, -50%)
+        }
+
+
+
+        .control-buttons {
+
+            position: fixed;
+
+            bottom: 20px;
+
+            left: 50%;
+
+            transform: translateX(-50%);
+
+            z-index: 1000;
+
+        }
+
+
+
+        .control-button {
+
+            padding: 10px 20px;
+
+            margin: 0 10px;
+
+            font-size: 16px;
+
+            cursor: pointer;
+
+            background-color: #4CAF50;
+
+            color: white;
+
+            border: none;
+
+            border-radius: 5px;
+
+            transition: background-color 0.3s;
+
+        }
+
+
+
+        .control-button:hover {
+
+            background-color: #45a049;
+
+        }
+
+
+
+        .text-input {
+
+            padding: 10px;
+
+            margin: 0 10px;
+
+            font-size: 16px;
+
+            border: 2px solid #4CAF50;
+
+            border-radius: 5px;
+
+            width: 300px;
+
+        }
+
+
+
+        .status-indicator {
+
+            position: fixed;
+
+            top: 20px;
+
+            right: 20px;
+
+            padding: 10px 20px;
+
+            border-radius: 20px;
+
+            font-size: 14px;
+
+            color: white;
+
+            background-color: #666;
+
+            transition: background-color 0.3s;
+
+        }
+
+
+
+        .status-indicator.listening {
+
+            background-color: #ff4444;
+
+            animation: pulse 1s infinite;
+
+        }
+
+
+
+        @keyframes pulse {
+
+            0% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.6;
+            }
+
+            100% {
+                opacity: 1;
+            }
+
+        }
+    </style>
+
+
+
+    <div id="host"></div>
+
+    <div class="status-indicator" id="statusIndicator">准备就绪</div>
+
+
+
+    <div class="control-buttons">
+
+        <input type="text" class="text-input" id="ttsText" placeholder="请输入要朗读的文本">
+
+        <button class="control-button" onclick="toggleAnimation()">开关动画</button>
+
+        <button class="control-button" onclick="playCustomText()">播放动画和声音</button>
+
+        <button class="control-button" onclick="stopSpeaking()" style="background-color: #f44336;">停止播放</button>
+
+        <button class="control-button" onclick="startVoiceRecognition()"
+            style="background-color: #2196F3;">开始语音对话</button>
+
+    </div>
+
+
+
+    <script>
+
+        // 示例：和 TTS 联动
+
+        const u = new SpeechSynthesisUtterance('这是 Lottie 版本，说话时的播放动画哦');
+
+        u.lang = 'zh-CN';
+
+        u.onstart = () => setSpeaking(true);
+
+        u.onend = () => setSpeaking(false);
+
+        u.voice = pickChineseMaleVoice();
+
+        speechSynthesis.speak(u);
+
+
+
+        // 提供外部方法，用于控制动画播放和暂停
+
+        function setSpeaking(on) {
+
+            if (on) {
+
+                anim.play();
+
+            } else {
+
+                anim.stop();
+
+            }
+
+        }
+
+
+
+        // 播放动画和声音
+
+        function TextToSpeech(text) {
+
+            const utterance = new SpeechSynthesisUtterance(text);
+
+            utterance.lang = 'zh-CN';
+
+            utterance.voice = pickChineseMaleVoice();
+
+            utterance.onstart = () => setSpeaking(true);
+
+            utterance.onend = () => setSpeaking(false);
+
+            speechSynthesis.speak(utterance);
+
+        }
+
+
+
+        // 2) 加载你的 Lottie JSON（一个循环动画，比如头像呼吸+说话）
+
+        const anim = lottie.loadAnimation({
+
+            container: document.getElementById('host'),
+
+            renderer: 'svg',
+
+            loop: true,
+
+            autoplay: false,
+
+            path: './Talk.json'
+
+        });
+
+
+
+        function pickChineseMaleVoice() {
+
+            const voices = speechSynthesis.getVoices();
+
+            const preferred = ['Microsoft Yunxi', 'Microsoft Yunyang'];
+
+            let v = voices.find((voice) => preferred.some((p) => voice.name.includes(p)));
+
+            if (!v) {
+
+                v = voices.find((voice) => voice.lang.toLowerCase().startsWith('zh-cn'));
+
+            }
+
+            return v || null;
+
+        }
+
+
+
+        function toggleAnimation() {
+
+            setSpeaking(anim.isPaused);
+
+        }
+
+
+
+        function playCustomText() {
+
+            const ttsText = document.getElementById('ttsText').value;
+
+            if (!ttsText) {
+
+                alert('请输入要朗读的文本');
+
+                return;
+
+            }
+
+            TextToSpeech(ttsText);
+
+        }
+
+
+
+        function stopSpeaking() {
+
+            speechSynthesis.cancel();
+
+            anim.stop();
+
+        }
+
+
+
+        // 唤醒词相关配置
+
+        const FALLBACK_WAKE_WORDS = ['小明同学', '小磐同学'];
+
+        const KWS_EXPECTED_SAMPLE_RATE = 16000;
+
+        const WAKE_WORD_COOLDOWN_MS = 3000;
+
+
+
+        let kwsRecognizer = null;
+
+        let kwsStream = null;
+
+        let kwsAudioCtx = null;
+
+        let kwsMediaStreamSource = null;
+
+        let kwsProcessor = null;
+
+        let kwsMicStream = null;
+
+        let kwsRecordSampleRate = KWS_EXPECTED_SAMPLE_RATE;
+
+        let isKwsReady = false;
+
+        let isKwsListening = false;
+
+        let lastWakeWordDetectedAt = 0;
+
+        let pendingWakeKeyword = null;
+
+        let wakeResetTimer = null;
+
+        let shouldKeepRecognitionAlive = false;
+
+
+
+        window.Module = window.Module || {};
+
+        Module.print = Module.print || function (text) {
+
+            console.log(text);
+
+        };
+
+        Module.printErr = Module.printErr || function (text) {
+
+            console.error(text);
+
+        };
+
+        Module.onRuntimeInitialized = function () {
+
+            try {
+
+                kwsRecognizer = createKws(Module);
+
+                isKwsReady = true;
+
+                console.log('唤醒词识别器已创建');
+
+                updateStatus('唤醒词模型加载完成，点击“开始语音对话”来说声唤醒词试试吧', false);
+
+            } catch (err) {
+
+                console.error('创建唤醒词识别器失败', err);
+
+                updateStatus('唤醒词模型初始化失败，请刷新页面重试', false);
+
+            }
+
+        };
+
+
+
+        updateStatus('正在加载唤醒词模型...', false);
+
+
+
+        function startWakeWordDetection(sharedStream) {
+
+            if (!isKwsReady) {
+
+                console.warn('唤醒词模型尚未加载完成');
+
+                return;
+
+            }
+
+            if (isKwsListening) {
+
+                return;
+
+            }
+
+
+
+            const activate = (stream) => {
+
+                kwsMicStream = stream;
+
+                if (!kwsAudioCtx || kwsAudioCtx.state === 'closed') {
+
+                    kwsAudioCtx = new AudioContext({ sampleRate: KWS_EXPECTED_SAMPLE_RATE });
+
+                }
+
+                if (kwsAudioCtx.state === 'suspended') {
+
+                    kwsAudioCtx.resume().catch(() => { });
+
+                }
+
+
+
+                kwsRecordSampleRate = kwsAudioCtx.sampleRate;
+
+                kwsMediaStreamSource = kwsAudioCtx.createMediaStreamSource(stream);
+
+
+
+                const bufferSize = 4096;
+
+                const numInputChannels = 1;
+
+                const numOutputChannels = 1;
+
+                if (kwsAudioCtx.createScriptProcessor) {
+
+                    kwsProcessor = kwsAudioCtx.createScriptProcessor(
+
+                        bufferSize,
+
+                        numInputChannels,
+
+                        numOutputChannels
+
+                    );
+
+                } else {
+
+                    kwsProcessor = kwsAudioCtx.createJavaScriptNode(
+
+                        bufferSize,
+
+                        numInputChannels,
+
+                        numOutputChannels
+
+                    );
+
+                }
+
+                kwsProcessor.onaudioprocess = handleWakeWordAudio;
+
+                kwsMediaStreamSource.connect(kwsProcessor);
+
+                kwsProcessor.connect(kwsAudioCtx.destination);
+
+                isKwsListening = true;
+
+                updateStatus('正在监听唤醒词...', false);
+
+                console.log('唤醒词监听已启动');
+
+            };
+
+
+
+            if (sharedStream) {
+
+                activate(sharedStream);
+
+            } else {
+
+                navigator.mediaDevices.getUserMedia({ audio: true })
+
+                    .then(activate)
+
+                    .catch((err) => {
+
+                        console.error('无法启动唤醒词监听', err);
+
+                        updateStatus('唤醒词监听启动失败', false);
+
+                    });
+
+            }
+
+        }
+
+
+
+        function stopWakeWordDetection() {
+
+            if (kwsProcessor) {
+
+                try {
+
+                    kwsProcessor.disconnect();
+
+                } catch (e) { }
+
+                kwsProcessor.onaudioprocess = null;
+
+            }
+
+            if (kwsMediaStreamSource) {
+
+                try {
+
+                    kwsMediaStreamSource.disconnect();
+
+                } catch (e) { }
+
+            }
+
+            if (kwsAudioCtx) {
+
+                const ctx = kwsAudioCtx;
+
+                kwsAudioCtx = null;
+
+                ctx.close().catch(() => { });
+
+            }
+
+            if (kwsMicStream) {
+
+                kwsMicStream.getTracks().forEach((track) => track.stop());
+
+            }
+
+            kwsProcessor = null;
+
+            kwsMediaStreamSource = null;
+
+            kwsMicStream = null;
+
+            kwsStream = null;
+
+            isKwsListening = false;
+
+            console.log('唤醒词监听已停止');
+
+        }
+
+
+
+        function handleWakeWordAudio(event) {
+
+            if (!kwsRecognizer || !isKwsListening) {
+
+                return;
+
+            }
+
+            let samples = new Float32Array(event.inputBuffer.getChannelData(0));
+
+            if (!samples || samples.length === 0) {
+
+                return;
+
+            }
+
+            samples = downsampleBuffer(samples, KWS_EXPECTED_SAMPLE_RATE);
+
+
+
+            if (!kwsStream) {
+
+                kwsStream = kwsRecognizer.createStream();
+
+            }
+
+            if (!kwsStream) {
+
+                return;
+
+            }
+
+
+
+            kwsStream.acceptWaveform(KWS_EXPECTED_SAMPLE_RATE, samples);
+
+            while (kwsRecognizer.isReady(kwsStream)) {
+
+                kwsRecognizer.decode(kwsStream);
+
+                const result = kwsRecognizer.getResult(kwsStream);
+
+                if (result.keyword && result.keyword.length > 0) {
+
+                    onWakeWordDetected(result);
+
+                    kwsRecognizer.reset(kwsStream);
+
+                }
+
+            }
+
+        }
+
+        function onWakeWordDetected(result) {
+
+            const keyword = result.keyword || '';
+
+            const now = Date.now();
+
+            if (now - lastWakeWordDetectedAt < WAKE_WORD_COOLDOWN_MS) {
+
+                return;
+
+            }
+
+            lastWakeWordDetectedAt = now;
+
+            pendingWakeKeyword = keyword;
+
+            isAwakened = true;
+
+            updateStatus(keyword ? '检测到唤醒词「' + keyword + '」' : '检测到唤醒词', true);
+
+            console.log('唤醒词检测结果', result);
+
+            scheduleWakeReset();
+
+        }
+
+
+
+        function scheduleWakeReset() {
+
+            if (wakeResetTimer) {
+
+                clearTimeout(wakeResetTimer);
+
+            }
+
+            wakeResetTimer = setTimeout(() => {
+
+                resetWakeState();
+
+            }, 5000);
+
+        }
+        function resetWakeState() {
+
+            if (wakeResetTimer) {
+
+                clearTimeout(wakeResetTimer);
+
+                wakeResetTimer = null;
+
+            }
+
+            pendingWakeKeyword = null;
+
+            isAwakened = false;
+
+            if (isKwsListening) {
+                updateStatus('等待唤醒词', false);
+            } else {
+                updateStatus('准备就绪', false);
+            }
+        }
+
+        function removeWakeWords(text, keywords) {
+
+            if (!text) {
+                return '';
+            }
+            let cleaned = text;
+            keywords.forEach((word) => {
+                if (!word) {
+                    return;
+                }
+                const pattern = new RegExp(escapeRegExp(word), 'gi');
+                cleaned = cleaned.replace(pattern, '').trim();
+            });
+            return cleaned;
+        }
+
+        function escapeRegExp(text) {
+            // 将 ] 放在字符类的最前面，避免语法错误
+            return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+
+
+        function downsampleBuffer(buffer, exportSampleRate) {
+
+            if (!buffer || buffer.length === 0) {
+
+                return buffer;
+
+            }
+
+            if (exportSampleRate === kwsRecordSampleRate) {
+
+                return buffer;
+
+            }
+
+            const sampleRateRatio = kwsRecordSampleRate / exportSampleRate;
+
+            const newLength = Math.round(buffer.length / sampleRateRatio);
+
+            const result = new Float32Array(newLength);
+
+            let offsetResult = 0;
+
+            let offsetBuffer = 0;
+
+            while (offsetResult < result.length) {
+
+                const nextOffsetBuffer = Math.round((offsetResult + 1) * sampleRateRatio);
+
+                let accum = 0;
+
+                let count = 0;
+
+                for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+
+                    accum += buffer[i];
+
+                    count++;
+
+                }
+
+                result[offsetResult] = count > 0 ? accum / count : 0;
+
+                offsetResult++;
+
+                offsetBuffer = nextOffsetBuffer;
+
+            }
+
+            return result;
+
+        }
+
+
+
+        // 语音识别相关变量
+
+        let recognition = null;
+
+        let isRecognizing = false;
+
+        let isAwakened = false;
+
+
+
+        // 初始化语音识别
+
+        function initSpeechRecognition() {
+
+            if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+
+                alert('您的浏览器不支持语音识别功能，请使用 Chrome、Edge 或 Safari 浏览器');
+
+                return null;
+
+            }
+
+
+
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+            recognition = new SpeechRecognition();
+
+
+
+            recognition.lang = 'zh-CN';
+
+            recognition.continuous = true;
+
+            recognition.interimResults = true;
+
+            recognition.maxAlternatives = 1;
+
+
+
+            recognition.onstart = function () {
+
+                isRecognizing = true;
+
+                const statusText = isAwakened ? '已唤醒，正在对话...' : '正在监听唤醒词...';
+
+                updateStatus(statusText, true);
+
+                console.log('语音识别已启动');
+
+            };
+
+
+
+            recognition.onresult = function (event) {
+
+                let finalTranscript = '';
+
+                let interimTranscript = '';
+
+
+
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+
+                    const transcript = event.results[i][0].transcript;
+
+                    if (event.results[i].isFinal) {
+
+                        finalTranscript += transcript;
+
+                    } else {
+
+                        interimTranscript += transcript;
+
+                    }
+
+                }
+
+
+
+                if (finalTranscript) {
+
+                    console.log('识别结果:', finalTranscript);
+
+                    document.getElementById('ttsText').value = finalTranscript;
+
+
+
+                    if (!isAwakened && !isKwsReady) {
+
+                        const fallbackMatched = FALLBACK_WAKE_WORDS.some((word) =>
+
+                            finalTranscript.toLowerCase().includes(word.toLowerCase())
+
+                        );
+
+                        if (fallbackMatched) {
+
+                            pendingWakeKeyword = FALLBACK_WAKE_WORDS.find((word) =>
+
+                                finalTranscript.toLowerCase().includes(word.toLowerCase())
+
+                            ) || null;
+
+                            isAwakened = true;
+
+                            updateStatus('已唤醒，正在对话...', true);
+
+                            scheduleWakeReset();
+
+                        }
+
+                    }
+
+
+
+                    if (isAwakened) {
+
+                        const keywordsToStrip = [];
+
+                        if (pendingWakeKeyword) {
+
+                            keywordsToStrip.push(pendingWakeKeyword);
+
+                        }
+
+                        if (!isKwsReady) {
+
+                            keywordsToStrip.push(...FALLBACK_WAKE_WORDS);
+
+                        }
+
+
+
+                        let command = removeWakeWords(finalTranscript, keywordsToStrip);
+
+                        pendingWakeKeyword = null;
+
+
+
+                        if (command) {
+
+                            setTimeout(() => {
+
+                                processVoiceCommand(command);
+
+                            }, 500);
+
+                        } else {
+
+                            setTimeout(() => {
+
+                                TextToSpeech('我在呢，请说有什么可以帮你的？');
+
+                            }, 500);
+
+                        }
+
+
+
+                        scheduleWakeReset();
+
+                    } else {
+
+                        updateStatus(isKwsReady ? '等待唤醒词' : '未唤醒，请先说出唤醒词', false);
+
+                        console.log('未检测到唤醒词，不回应');
+
+                    }
+
+                }
+
+
+
+                if (interimTranscript) {
+
+                    updateStatus('识别中：' + interimTranscript, true);
+
+                }
+
+            };
+
+
+
+            recognition.onerror = function (event) {
+
+                console.error('语音识别错误:', event.error);
+
+                updateStatus('识别错误：' + event.error, false);
+
+                if (event.error === 'no-speech' || event.error === 'audio-capture' || event.error === 'not-allowed') {
+
+                    stopVoiceRecognition();
+
+                }
+
+            };
+
+
+
+            recognition.onend = function () {
+
+                isRecognizing = false;
+
+                console.log('语音识别已结束');
+
+                if (shouldKeepRecognitionAlive && isKwsListening) {
+
+                    if (!isAwakened) {
+
+                        updateStatus('等待唤醒词', false);
+
+                    }
+
+                    setTimeout(() => {
+
+                        if (shouldKeepRecognitionAlive && !isRecognizing) {
+
+                            try {
+
+                                recognition.start();
+
+                            } catch (err) {
+
+                                console.warn('自动重启语音识别失败', err);
+
+                            }
+
+                        }
+
+                    }, 800);
+
+                } else {
+
+                    updateStatus('准备就绪', false);
+
+                }
+
+            };
+
+
+
+            return recognition;
+
+        }
+
+
+
+        // 开始语音对话
+
+        function startVoiceRecognition() {
+
+            if (!recognition) {
+
+                recognition = initSpeechRecognition();
+
+                if (!recognition) {
+
+                    return;
+
+                }
+
+            }
+
+
+
+            if (shouldKeepRecognitionAlive || isKwsListening) {
+
+                stopVoiceRecognition();
+
+                return;
+
+            }
+
+
+
+            navigator.mediaDevices.getUserMedia({ audio: true })
+
+                .then((stream) => {
+
+                    shouldKeepRecognitionAlive = true;
+
+                    resetWakeState();
+
+                    if (recognition) {
+
+                        try {
+
+                            recognition.stop();
+
+                        } catch (e) { }
+
+                    }
+
+                    startWakeWordDetection(stream);
+
+                    try {
+
+                        recognition.start();
+
+                    } catch (e) {
+
+                        console.error('启动语音识别失败', e);
+
+                        updateStatus('启动失败，请重试', false);
+
+                    }
+
+                })
+
+                .catch((err) => {
+
+                    console.error('无法访问麦克风：', err);
+
+                    alert('无法访问麦克风，请确保已授予麦克风权限。错误原因：' + err.message);
+
+                    updateStatus('麦克风权限被拒绝', false);
+
+                });
+
+        }
+
+
+
+        // 停止语音对话
+
+        function stopVoiceRecognition() {
+
+            shouldKeepRecognitionAlive = false;
+
+            if (recognition) {
+
+                try {
+
+                    recognition.stop();
+
+                } catch (e) { }
+
+            }
+
+            stopWakeWordDetection();
+
+            resetWakeState();
+
+            console.log('语音对话已停止');
+
+        }
+
+
+
+        // 处理语音指令
+
+        function processVoiceCommand(command) {
+
+            console.log('处理指令:', command);
+
+
+
+            let response = '';
+
+
+
+            if (command.includes('你好') || command.includes('您好')) {
+
+                response = '你好！很高兴见到你。';
+
+            } else if (command.includes('谢谢')) {
+
+                response = '不客气，这是我应该做的。';
+
+            } else if (command.includes('再见') || command.includes('拜拜')) {
+
+                response = '再见！祝你有个愉快的一天。';
+
+                setTimeout(() => {
+
+                    resetWakeState();
+
+                }, 1000);
+
+            } else if (command.includes('时间')) {
+
+                const now = new Date();
+
+                response = '现在是' + now.getHours() + '点' + now.getMinutes() + '分。';
+
+            } else if (command.includes('天气')) {
+
+                response = '今天天气不错，适合出门走走。';
+
+            } else if (command.includes('你是谁') || command.includes('你是')) {
+
+                response = '我是你的 AI 语音助手，有什么可以帮助你的吗？';
+
+            } else if (command.includes('停止') || command.includes('安静')) {
+
+                response = '好的，我保持安静。';
+
+                stopSpeaking();
+
+            } else {
+
+                response = '你说的是“' + command + '”，我明白了。';
+
+            }
+
+
+
+            TextToSpeech(response);
+
+            scheduleWakeReset();
+
+        }
+
+
+
+        // 更新状态显示
+
+        function updateStatus(text, isListening) {
+
+            const statusIndicator = document.getElementById('statusIndicator');
+
+            statusIndicator.textContent = text;
+
+            if (isListening) {
+
+                statusIndicator.classList.add('listening');
+
+            } else {
+
+                statusIndicator.classList.remove('listening');
+
+            }
+
+        }
+
+
+
+        window.addEventListener('load', function () {
+
+            navigator.mediaDevices.getUserMedia({ audio: true })
+
+                .then(function (stream) {
+
+                    stream.getTracks().forEach((track) => track.stop());
+
+                    updateStatus('麦克风权限已获取，随时可以开始', false);
+
+                })
+
+                .catch(function (err) {
+
+                    console.log('麦克风权限未获取:', err);
+
+                    updateStatus('点击“开始语音对话”获取麦克风权限', false);
+
+                });
+
+        });
+
+    </script>
+
+    <script src="./sherpa-onnx-wasm-kws-main.js"></script>
+
+</body>
+
+
+
+</html>
