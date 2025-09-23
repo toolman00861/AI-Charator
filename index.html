@@ -88,8 +88,6 @@
     
     <div class="control-buttons">
         <input type="text" class="text-input" id="ttsText" placeholder="请输入要朗读的文本">
-        <button class="control-button" onclick="playCustomText()">播放动画和声音</button>
-        <button class="control-button" onclick="stopSpeaking()" style="background-color: #f44336;">停止播放</button>
         <button class="control-button" onclick="startVoiceRecognition()" style="background-color: #2196F3;">启动服务</button>
     </div>
 
@@ -131,7 +129,7 @@
             // 优先找常见的微软中文男声
             const preferred = ["Microsoft Yunxi", "Microsoft Yunyang"];
             let v = voices.find(v => preferred.some(p => v.name.includes(p)));
-            if (!v) {
+            if (!v) { 
                 // 如果没找到，就退回到任意 zh-CN 声音
                 v = voices.find(v => v.lang.toLowerCase().startsWith("zh-cn"));
             }
@@ -140,14 +138,6 @@
 
         function toggleAnimation() {
             setSpeaking(anim.isPaused);
-        }
-        function playCustomText() {
-            var ttsText = document.getElementById('ttsText').value;
-            if (!ttsText) {
-                alert('请输入要朗读的文本');
-                return;
-            }
-            TextToSpeech(ttsText);
         }
         function stopSpeaking() {
             // 停止语音播放
@@ -158,16 +148,15 @@
         
         // 语音识别相关变量
         let recognition = null;
-        let isRecognizing = false;
-        let isAwakened = false; // 是否已唤醒
+        let isRecognizing = false;  // 是否正在识别
+        let isAwakened = false;     // 是否已唤醒
         const WAKE_WORDS = ['小明同学', '小盘同学', '小盘', '小潘' , "小磐", "晓攀"]; // 唤醒词列表
         
-        // WebSocket通话相关变量
-        let ws = null;
-        let isInCall = false;
-        let mediaRecorder = null;
-        let audioContext = null;
-        let audioStream = null;
+        // HTTP通话相关变量（替换WebSocket）
+        let isInCall = false;       // 是否正在通话
+        let mediaRecorder = null;   // 媒体录制器
+        let audioContext = null;    // 音频上下文
+        let audioStream = null;     // 音频流
         
         // 初始化语音识别
         function initSpeechRecognition() {
@@ -228,16 +217,15 @@
                             WAKE_WORDS.forEach(word => {
                                 command = command.replace(new RegExp(word, 'gi'), '').trim();
                             });
-                            
-                            // 无论是否有内容，都建立WebSocket通话连接
-                            setTimeout(() => {
-                                startVoiceCall();
-                            }, 500);
+                            if (finalTranscript) {
+                                sendTextToServer(finalTranscript);
+                            }
                         } else {
-                            // 已唤醒状态，直接建立通话连接
-                            setTimeout(() => {
-                                startVoiceCall();
-                            }, 500);
+                            // 唤醒状态，处理指令
+                            const cmd = finalTranscript.trim();
+                            if (cmd) {
+                                sendTextToServer(cmd);
+                            }
                         }
                         
                         // 通话状态下不自动退出唤醒状态
@@ -248,7 +236,7 @@
                                     updateStatus('准备就绪', false);
                                     console.log('已退出唤醒状态');
                                 }
-                            }, 10000);
+                            }, 1000);
                         }
                     } else {
                         // 未唤醒状态，只显示识别结果但不回应
@@ -271,6 +259,7 @@
                 // 自动重启识别（某些错误情况下）
                 if (event.error === 'no-speech' || event.error === 'audio-capture' || event.error === 'not-allowed') {
                     stopVoiceRecognition();
+                    startVoiceRecognition();
                 }
             };
             
@@ -332,11 +321,7 @@
         
         // 停止语音对话
         function stopVoiceRecognition() {
-            isRecognizing = false;
-            isAwakened = false; // 同时重置唤醒状态
-            if (recognition) {
-                recognition.stop();
-            }
+            isAwakened = false; // 重置唤醒状态
             updateStatus('准备就绪', false);
         }
         
@@ -354,131 +339,58 @@
             console.log('指令被忽略：', command);
         }
         
-        // 开始语音通话
-        function startVoiceCall() {
-            if (isInCall) {
-                TextToSpeech('已经在通话中了');
-                return;
-            }
-            
-            updateStatus('正在建立通话连接...', true);
-            
-            // 建立WebSocket连接
-            try {
-                // 请将ws://localhost:8080替换为您的实际WebSocket服务器地址
-                ws = new WebSocket('ws://localhost:8080');
-                
-                ws.onopen = function() {
-                    console.log('WebSocket连接已建立');
-                    isInCall = true;
-                    updateStatus('通话已连接', true);
-                    TextToSpeech('通话已连接，可以开始对话了');
-                    
-                    // 开始录音并发送音频数据
-                    startAudioRecording();
-                };
-                
-                ws.onmessage = function(event) {
-                    console.log('收到服务器消息：', event.data);
-                    // 处理服务器返回的音频或文本消息
-                    handleServerMessage(event.data);
-                };
-                
-                ws.onerror = function(error) {
-                    console.error('WebSocket错误：', error);
-                    updateStatus('连接错误', false);
-                    TextToSpeech('连接服务器失败，请检查网络连接');
-                };
-                
-                ws.onclose = function() {
-                    console.log('WebSocket连接已关闭');
-                    stopVoiceCall();
-                };
-                
-            } catch (error) {
-                console.error('建立WebSocket连接失败：', error);
-                updateStatus('连接失败', false);
-                TextToSpeech('无法连接到服务器');
-            }
-        }
-        
         // 停止语音通话
         function stopVoiceCall() {
-            if (ws) {
-                ws.close();
-                ws = null;
-            }
-            
             if (mediaRecorder && mediaRecorder.state === 'recording') {
                 mediaRecorder.stop();
             }
-            
             if (audioStream) {
                 audioStream.getTracks().forEach(track => track.stop());
                 audioStream = null;
             }
-            
             isInCall = false;
             updateStatus('通话已结束', false);
             console.log('语音通话已停止');
         }
         
-        // 开始音频录制
-        function startAudioRecording() {
-            navigator.mediaDevices.getUserMedia({ audio: true })
-                .then(function(stream) {
-                    audioStream = stream;
-                    
-                    // 创建音频上下文
-                    audioContext = new (window.AudioContext || window.webkitAudioContext)();
-                    
-                    // 创建MediaRecorder
-                    mediaRecorder = new MediaRecorder(stream);
-                    
-                    let audioChunks = [];
-                    
-                    mediaRecorder.ondataavailable = function(event) {
-                        if (event.data.size > 0) {
-                            audioChunks.push(event.data);
-                            
-                            // 将音频数据发送到WebSocket服务器
-                            if (ws && ws.readyState === WebSocket.OPEN) {
-                                // 这里可以根据您的服务器协议发送音频数据
-                                // 例如：发送Blob数据或转换为base64
-                                ws.send(event.data);
-                            }
-                        }
-                    };
-                    
-                    mediaRecorder.onstop = function() {
-                        console.log('录音已停止');
-                    };
-                    
-                    // 开始录制，每100ms发送一次数据
-                    mediaRecorder.start(100);
-                    
+        // 发送文本到服务器并朗读返回文本
+        function sendTextToServer(text) {
+            if (!text || !text.trim()) return;
+            fetch('http://localhost:8080/property/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                // 内容
+                body: JSON.stringify({
+                    "user_input": text.trim(),
+                    "chat_id": "001",
+                    "if_r1": false
                 })
-                .catch(function(err) {
-                    console.error('无法访问麦克风：', err);
-                    updateStatus('麦克风访问失败', false);
-                    TextToSpeech('无法访问麦克风，请检查权限设置');
-                });
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data && typeof data.replyText === 'string') {
+                    handleServerMessage(data.replyText);
+                } else if (typeof data === 'string') {
+                    handleServerMessage(data);
+                } else {
+                    console.warn('服务器返回格式不符合预期：', data);
+                }
+            })
+            .catch(err => {
+                console.error('发送文本失败：', err);
+                updateStatus('发送失败', false);
+            });
         }
         
-        // 处理服务器消息
+        // 处理服务器消息（文本模式）
         function handleServerMessage(message) {
-            // 根据您的服务器协议处理消息
-            // 这里假设服务器返回的是文本消息或音频数据
-            
             if (typeof message === 'string') {
-                // 文本消息，直接朗读
                 TextToSpeech(message);
-            } else if (message instanceof Blob) {
-                // 音频数据，播放并同步数字人嘴巴动画
-                playAudioBlob(message);
-            }else{
-
+                return;
             }
+            
+            // 其他类型直接忽略并警告
+            console.warn('收到非文本消息，已忽略：', message);
         }
         
         // 播放音频Blob并同步数字人动画
