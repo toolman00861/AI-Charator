@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>物业AI问答</title>
+    <style>
+        .chat-container { max-width: 600px; margin: 20px auto; padding: 20px; }
+        .input-group { display: flex; margin-bottom: 20px; }
+        .input-group input { flex: 1; padding: 10px; border: 1px solid #ddd; }
+        .input-group button { padding: 10px 20px; background: #007bff; color: white; border: none; }
+        .response { background: #f8f9fa; padding: 15px; border-radius: 5px; margin: 10px 0; }
+        .loading { color: #666; font-style: italic; }
+        .error { color: #dc3545; background: #f8d7da; padding: 10px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <h2>物业AI问答系统</h2>
+        
+        <div class="input-group">
+            <input type="text" id="user-input" placeholder="输入您的问题，如：问卷统计情况怎么样？">
+            <button onclick="sendMessage()">发送</button>
+        </div>
+        
+        <div id="loading" class="loading" style="display: none;">正在查询中...</div>
+        <div id="error" class="error" style="display: none;"></div>
+        <div id="response" class="response" style="display: none;"></div>
+        
+        <div class="examples">
+            <h4>示例问题：</h4>
+            <button onclick="askQuestion('问卷统计情况怎么样？')">问卷统计情况怎么样？</button>
+            <button onclick="askQuestion('有多少未推送的问卷？')">有多少未推送的问卷？</button>
+            <button onclick="askQuestion('北京地区有哪些客户？')">北京地区有哪些客户？</button>
+        </div>
+    </div>
+
+    <script>
+        let currentChatId = `chat-${Date.now()}`;
+
+        async function sendMessage() {
+            const input = document.getElementById('user-input');
+            const userInput = input.value.trim();
+            
+            if (!userInput) return;
+            
+            input.value = '';
+            await askQuestion(userInput);
+        }
+
+        async function askQuestion(question) {
+            const loading = document.getElementById('loading');
+            const error = document.getElementById('error');
+            const response = document.getElementById('response');
+            
+            // 重置状态
+            loading.style.display = 'block';
+            error.style.display = 'none';
+            response.style.display = 'none';
+
+            const url = 'http://172.16.99.20:6688/property/chat';
+            const requestData = {
+                user_input: question,
+                chat_id: currentChatId,
+                if_r1: false
+            };
+
+            try {
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(requestData)
+                });
+
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    
+                    const chunk = decoder.decode(value);
+                    const lines = chunk.split('\n');
+                    
+                    for (const line of lines) {
+                        if (line.startsWith('data:')) {
+                            const data = line.substring(5).trim();
+                            if (data && data !== '[DONE]') {
+                                try {
+                                    const parsed = JSON.parse(data);
+                                    if (parsed.content) {
+                                        loading.style.display = 'none';
+                                        response.textContent = parsed.content;
+                                        response.style.display = 'block';
+                                    }
+                                } catch (e) {
+                                    // 忽略非JSON数据
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (err) {
+                loading.style.display = 'none';
+                error.textContent = '请求失败: ' + err.message;
+                error.style.display = 'block';
+            }
+        }
+
+        // 回车发送
+        document.getElementById('user-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+</html>
